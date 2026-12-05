@@ -136,7 +136,7 @@ TOK = ["#tw", "#te", "#ft", "#dt", "#dts", "#hc", "#cs", "#tts", "#rv", "#fl", "
 TWISTED_TOK = TOK[:8]
 # what judges may write -> token (applied in this order; longest phrases first)
 TOKEN_STEPS = [
-    [(" devil twist stall ", " #dts stall "), (" dts ", " #dts "), (" devil twist ", " #dt "), (" devil ", " #dt "),
+    [(" devil twist stall ", " #dts "), (" dts ", " #dts "), (" devil twist ", " #dt "), (" devil ", " #dt "),
      (" dt ", " #dt "), (" twisted exit ", " #te "), (" twist exit ", " #te "), (" te ", " #te "),
      (" full twisted ", " #ft "), (" full twist ", " #ft "), (" ft ", " #ft "),
      (" to twisted sat ", " to sat #tts "), (" tts ", " #tts ")],
@@ -149,7 +149,8 @@ TOKEN_STEPS = [
 ]
 STRIP = ["#dts", "#dt", "#te", "#ft", "#tts", "#tw", "#hc", "#cs", "#rv", "#df", "#fl", "#lt", "#rt"]
 NORMALISE = [("-", " "), ("_", " "), (",", " "), ("+", " "), ("/", " "), (".", " "), ("(", " "), (")", " "),
-             ("CHAR10", " ")]
+             ("\u00a0", " "), ("\u3000", " "), ("\t", " "), ("\uff0c", " "), ("\uff08", " "), ("\uff09", " "),
+             ("\u3001", " "), ("\uff0d", " "), ("CHAR10", " ")]
 
 # name, FAI no., pro coef, bonus dict
 PRO = [
@@ -372,12 +373,11 @@ SA = q("Aliases")
 head(AS, 1, 1, "What judges write (lower/upper case does not matter)", width=40)
 head(AS, 1, 2, "Means manoeuvre", width=26)
 head(AS, 1, 3, "Search key (auto)", width=26, fill=fill_head2)
-head(AS, 1, 4, "Length (auto)", width=10, fill=fill_head2)
 AS.cell(row=1, column=6, value="How names are read").font = f_bold
 notes = [
     "1. Variant words are taken out first (see the Guide): twisted, twisted exit, full twisted, devil twist, devil twist stall,",
     "   hardcore, cab slide, to twisted SAT, reverse, flip, double flip, left / right (and their short forms).",
-    "2. What is left is matched against column A. The LONGEST match wins, so 'misty to heli' beats 'misty' and 'heli'.",
+    "2. The words that are left must be exactly one entry of column A (e.g. 'misty to heli'). Word order of the variants does not matter.",
     "3. Add your own short forms in the empty rows at the bottom (e.g. 'inf tumb' -> Infinity Tumbling).",
     "   Do not use variant words inside an alias, and pick the manoeuvre from the drop-down in column B.",
     "4. Hyphens, commas, brackets and + / . are treated as spaces, so 'X-Chopper' = 'x chopper'.",
@@ -391,16 +391,14 @@ for i in range(N_ALIAS):
         AS.cell(row=r, column=1, value=ALIASES[i][0])
         AS.cell(row=r, column=2, value=ALIASES[i][1])
     AS.cell(row=r, column=3, value=f'=IF(A{r}="","",TRIM(LOWER({subst(f"A{r}", [(a, b) for a, b in NORMALISE if a != "CHAR10"])})))')
-    AS.cell(row=r, column=4, value=f'=LEN(C{r})')
 style(AS, 2, N_ALIAS + 1, 1, 2, "input")
-style(AS, 2, N_ALIAS + 1, 3, 4, "calc")
+style(AS, 2, N_ALIAS + 1, 3, 3, "calc")
 for r in range(2, N_ALIAS + 2):
     AS.cell(row=r, column=1).alignment = left
     AS.cell(row=r, column=2).alignment = left
 add_list(AS, f"B2:B{N_ALIAS + 1}", f"{SM}!$A$2:$A${nman + 1}")
 AS.freeze_panes = "A2"
 AL_KEY = f"{SA}!$C$2:$C${N_ALIAS + 1}"
-AL_LEN = f"{SA}!$D$2:$D${N_ALIAS + 1}"
 AL_MAN = f"{SA}!$B$2:$B${N_ALIAS + 1}"
 
 
@@ -432,7 +430,7 @@ def visible_rows(g):
 
 
 def helper_rows(g):
-    h = ["s0", "t1", "t2", "t3", "base", "len", "code", "m", "var", "dir"]
+    h = ["s0", "t1", "t2", "t3", "base", "code", "m", "var", "dir"]
     if g == "PRO":
         h += ["rpt", "si", "tu", "hi", "twc", "rv", "fl", "over", "scored", "T", "TC", "bt", "na", "B", "key", "rep", "warn", "st"]
     elif g == "SPORT":
@@ -541,9 +539,9 @@ def build_round(g, rnd, prev_sheet=None):
             f["t1"] = f'=IF({X("s0")}="","",{subst(X("s0"), TOKEN_STEPS[0])})'
             f["t2"] = f'=IF({X("t1")}="","",{subst(X("t1"), TOKEN_STEPS[1])})'
             f["t3"] = f'=IF({X("t2")}="","",{subst(X("t2"), TOKEN_STEPS[2])})'
-            f["base"] = f'=IF({X("t3")}="",""," "&TRIM({subst(X("t3"), [(t, "") for t in STRIP])})&" ")'
-            f["len"] = f'=IF({X("base")}="",0,SUMPRODUCT(MAX(ISNUMBER(FIND(" "&{AL_KEY}&" ",{X("base")}))*{AL_LEN})))'
-            f["code"] = (f'=IF({X("len")}=0,"",LOOKUP(2,1/(ISNUMBER(FIND(" "&{AL_KEY}&" ",{X("base")}))*({AL_LEN}={X("len")})),{AL_MAN}))')
+            f["base"] = (f'=IF({X("t3")}="","",IF(AND(TRIM({subst(X("t3"), [(t, "") for t in STRIP])})="",{has("#dts", X("t3"))}),"stall",'
+                         f'TRIM({subst(X("t3"), [(t, "") for t in STRIP])})))')
+            f["code"] = f'=IF({X("base")}="","",IFERROR(INDEX({AL_MAN},MATCH({X("base")},{AL_KEY},0)),""))'
             f["m"] = f'=IF({X("code")}="","",IFERROR(MATCH({X("code")},{MAN_NAME},0),""))'
             f["var"] = f'=IF({X("t3")}="","",TRIM(' + "&".join(f'IF({has(t, X("t3"))},"{lab} ","")' for t, lab in zip(TOK, BLABEL)) + "))"
             f["dir"] = f'=IF({X("t3")}="","",IF({has("#lt", X("t3"))},"L",IF({has("#rt", X("t3"))},"R","")))'
@@ -561,9 +559,9 @@ def build_round(g, rnd, prev_sheet=None):
                 f["si"] = f'=IF({ok_m},IF({idx(MAN_SI)}="Yes",1,0),0)'
                 f["tu"] = f'=IF({ok_m},IF({idx(MAN_TU)}="Yes",1,0),0)'
                 f["hi"] = f'=IF({ok_m},IF({X("coef")}>=1.95,1,0),0)'
-                f["twc"] = f'=IF({ok_m},IF(SUMPRODUCT(--ISNUMBER(FIND({toks_array(TWISTED_TOK)},{X("t3")})))>0,1,0),0)'
+                f["twc"] = f'=IF({ok_m},IF(OR(' + ",".join(has(t, X("t3")) for t in TWISTED_TOK) + '),1,0),0)'
                 f["rv"] = f'=IF({ok_m},IF({has("#rv", X("t3"))},1,0),0)'
-                f["fl"] = f'=IF({ok_m},IF(SUMPRODUCT(--ISNUMBER(FIND({toks_array(["#fl", "#df"])},{X("t3")})))>0,1,0),0)'
+                f["fl"] = f'=IF({ok_m},IF(OR({has("#fl", X("t3"))},{has("#df", X("t3"))}),1,0),0)'
                 caps = [("hi", 2, "coef>=1.95 (max 2)"), ("si", 1, "stall-to-infinity (max 1)"), ("tu", 2, "tumbling-type (max 2)"),
                         ("twc", 5, "twisted (max 5)"), ("rv", 3, "reverse (max 3)"), ("fl", 2, "flip (max 2)")]
                 f["over"] = (f'=IF({ok_m},TRIM(' + "&".join(
@@ -572,8 +570,8 @@ def build_round(g, rnd, prev_sheet=None):
                 f["T"] = f'=IF({X("scored")}=1,N({X("avg")}),0)'
                 f["TC"] = f'=IF(AND({X("scored")}=1,N({X("avg")})>0),{X("coef")},0)'
                 dts, dtc = has("#dts", X("t3")), f'N(INDEX({MAN_B["DT"]},{X("m")}))'
-                f["bt"] = (f'=IF({X("TC")}=0,0,SUMPRODUCT(ISNUMBER(FIND({toks_array(TOK)},{X("t3")}))*INDEX({MAN_BON},{X("m")},0))'
-                           f'+IF(AND({dts},N(INDEX({MAN_B["DTS"]},{X("m")}))=0),{dtc},0))')
+                f["bt"] = (f'=IF({X("TC")}=0,0,' + "+".join(f'IF({has(t, X("t3"))},N(INDEX({MAN_B[k]},{X("m")})),0)' for t, k in zip(TOK, BK))
+                           + f'+IF(AND({dts},N(INDEX({MAN_B["DTS"]},{X("m")}))=0),{dtc},0))')
                 na_parts = []
                 for t, lab, k in zip(TOK, BLABEL, BK):
                     cond = f'AND({has(t, X("t3"))},N(INDEX({MAN_B[k]},{X("m")}))=0'
@@ -681,7 +679,7 @@ def build_round(g, rnd, prev_sheet=None):
         if g in ("PRO", "SPORT"):
             sc = f"${M1}${R['scored']}:${MN}${R['scored']}"
             put("T", f'=IF({blank},"",IF(SUM({sc})=0,0,SUM(${M1}${R["T"]}:${MN}${R["T"]})/SUM({sc})))')
-            put("TC", f'=IF({blank},"",SUMPRODUCT(LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},{{1,2,3}}))/3)')
+            put("TC", f'=IF({blank},"",(LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},1)+LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},2)+LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},3))/3)')
             put("C avg", f'=IF({blank},"",IF(COUNT({cu})=0,0,AVERAGE({cu})))')
             put("Repeats", f'=IF({blank},"",SUM(${M1}${R["rep"]}:${MN}${R["rep"]}))')
             offn = "0"
@@ -809,8 +807,7 @@ def build_results(g, round_sheets):
                                   f'+COUNTIFS({rng("Ranked")},1,{rng("TOTAL")},{T}{r},{rng("Best run")},{B1}{r},{rng("2nd run")},">"&{B2}{r}))')
         P, TI = C["Place"], C["Tied"]
         ws[f"{TI}{r}"] = f'=IF(ISNUMBER({P}{r}),COUNTIFS({rng("Place")},{P}{r}),"")'
-        ws[f"{C['Prize (CNY)']}{r}"] = (f'=IF(ISNUMBER({P}{r}),SUMPRODUCT(({PRIZE_RANK}>={P}{r})*({PRIZE_RANK}<={P}{r}+{TI}{r}-1)'
-                                        f'*{PRIZE_COL[g]})/{TI}{r},"")')
+        ws[f"{C['Prize (CNY)']}{r}"] = (f'=IF(ISNUMBER({P}{r}),SUMIFS({PRIZE_COL[g]},{PRIZE_RANK},">="&{P}{r},{PRIZE_RANK},"<="&({P}{r}+{TI}{r}-1))/{TI}{r},"")')
         ws[f"{C['Sort key']}{r}"] = f'=IF(ISNUMBER({P}{r}),{P}{r}*1000+A{r},"")'
         ws[f"{C['Check']}{r}"] = f'=IF($B{r}="","",TRIM(IF(COUNTIF({rng("Pilot")},$B{r})>1,"Duplicate name. ","")&{"&".join(checks)}))'
     ci = lambda n: CI(C[n])
