@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Build the English scoring workbook (Pro / Sport / Novice) for the Sichuan event.
+"""Build the English scoring workbook (Pro / Sport / Novice) for paragliding aerobatics events.
 
 Layout follows the judges' paper sheet: one block per pilot, manoeuvre names typed
 across (variants written in the name, e.g. "twisted infinity tumbling twisted exit"),
 each judge's score under each manoeuvre, then choreography, then landing.
 
-Usage: python build_scoring_en.py out.xlsx [--example]
+Usage: python build_scoring.py out.xlsx [--example]
 """
 import sys
 from openpyxl import Workbook
@@ -322,12 +322,18 @@ S = wb.active
 S.title = "Settings"
 SS = q("Settings")
 title_block(S, "Settings (blue cells can be changed; every sheet uses these values)",
-            ["Source: Sichuan event rules (2026-12-05)."])
+            ["Check these before every event. Rule numbers refer to the event rules (chapter 2 = main rules, 5 = Sport, 6 = Novice, 7 = common rules)."])
+S["A3"] = "Event name"
+S["A3"].font = f_bold
+S["B3"].font, S["B3"].fill, S["B3"].border = f_input, fill_input, border
+S.merge_cells("B3:D3")
+S["E3"] = "Shown in the sheet titles, e.g. 'Open 2027'."
+S["E3"].font = f_note
 rows = [
     ("Technical weight", 0.4, "0%", "Rule 2.2: technical 40%"),
     ("Choreography weight", 0.4, "0%", "Rule 2.2: choreography 40%"),
     ("Landing weight", 0.2, "0%", "Rule 2.2: landing 20%"),
-    ("Landing scored this event?", "No", "@", "Land landing at Sichuan: landing is not scored, L = 0 for every group. Set Yes only for a future event with a raft."),
+    ("Landing scored this event?", "No", "@", "Yes = landing totals count (L x 20%). No = landing not scored, L = 0 for every group (e.g. land landing without raft)."),
     ("Choreography deduction per repetition / off-list manoeuvre", 0.13, "0%", "Rule 2.4 / chapter 7: 13% of C each time (final value announced at the general briefing)"),
 ]
 for i, (k, v, fmt, note) in enumerate(rows):
@@ -397,7 +403,7 @@ for i, (name, no, coef, b) in enumerate(PRO):
         if j in (2, 17):
             c.number_format = "0.00"
 nman = len(PRO)
-MS.cell(row=nman + 3, column=1, value="Source: FAI Sporting Code S7B 2025, section 5.1 (solo manoeuvres); SPORT and NOVICE columns from the Sichuan rules chapters 5 and 6.").font = f_note
+MS.cell(row=nman + 3, column=1, value="Source: FAI Sporting Code S7B 2025, section 5.1 (solo manoeuvres); SPORT and NOVICE columns from the event rules chapters 5 and 6.").font = f_note
 MS.cell(row=nman + 4, column=1, value="SPORT type: List = allowed; Optional = Cowboy / Corkscrew / Joker (first one in a run counts, later ones are off-list); empty = off-list (not scored, C -13%). NOVICE type: empty = off-list.").font = f_note
 MS.cell(row=nman + 5, column=1, value="The manoeuvre names in column A are what the round sheets display. Do not rename them without also changing the Aliases sheet.").font = f_note
 MS.freeze_panes = "B2"
@@ -412,6 +418,81 @@ MAN_BON = f"{SM}!$G$2:$Q${MAN_ROWS + 1}"
 MAN_B = {k: mcol(7 + i) for i, k in enumerate(BK)}
 MAN_SCOEF, MAN_STYPE, MAN_STU, MAN_SREP = mcol(18), mcol(19), mcol(20), mcol(21)
 MAN_NTYPE, MAN_NLR = mcol(22), mcol(23)
+
+# ======================================================================= Combinations (reference list)
+from itertools import combinations as _comb
+EXCL = {  # FAI 5.1: bonuses that are mutually exclusive on a manoeuvre
+    "Stall": [{"T", "DT"}],
+    "Misty to SAT": [{"T", "FT", "TTS", "DT"}],
+    "Tumbling": [{"T", "HC", "CS"}], "Infinity Tumbling": [{"T", "HC", "CS"}],
+    "X-Chopper to Tumbling": [{"T", "FT", "DTS"}, {"FT", "DTS", "CS"}],
+    "Super Stall to Infinity": [{"T", "FT", "DTS"}, {"FT", "DTS", "CS"}],
+    "Flat Stall to Infinity": [{"T", "FT", "DTS"}, {"FT", "DTS", "CS"}],
+    "MacFly": [{"T", "FT", "CS", "HC"}], "MistyFly": [{"T", "FT", "CS", "HC"}],
+    "HeliFly": [{"T", "FT", "CS", "HC"}], "SatFly": [{"T", "FT", "CS", "HC"}],
+}
+PRE = [("HC", "hardcore"), ("CS", "cab slide"), ("DT", "devil twist"), ("T", "twisted"), ("FT", "full twisted")]
+POST = [("DTS", "devil twist stall"), ("TE", "twisted exit"), ("R", "reverse"), ("F", "flip"), ("DF", "double flip")]
+
+
+def combos(name, b):
+    keys = [k for k in BK if k in b]
+    out = []
+    for n in range(len(keys) + 1):
+        for sub in _comb(keys, n):
+            sset = set(sub)
+            if {"F", "DF"} <= sset or {"T", "DT"} <= sset or {"DT", "DTS"} <= sset:
+                continue  # flip/double flip, twisted/devil twist entries, devil twist/devil twist stall
+            if any(len(sset & g) > 1 for g in EXCL.get(name, [])):
+                continue
+            if "TE" in sset and not (sset & {"T", "DT", "DTS", "HC", "CS", "FT", "TTS"}):
+                continue  # a twisted exit needs a twisted manoeuvre
+            out.append(sset)
+    return out
+
+
+CB = wb.create_sheet("Combinations")
+title_block(CB, "All manoeuvre + variant combinations (PRO) - reference only, nothing to fill in", [
+    "Write the manoeuvre like column D (word order free, L / R can be added anywhere). Combinations are recognised automatically - they do not need to be on the Aliases sheet.",
+    "Bonus used in the score = bonus % x technical score / 10 (FAI 6.6.1), e.g. 9% at a technical score of 6.0 gives 5.4%. Mutually exclusive bonuses (FAI 5.1) are left out of this list."])
+ch = [("Manoeuvre", 24), ("FAI no.", 8), ("Coef", 7), ("How to write it", 46), ("Variants", 26), ("Bonus %", 9),
+      ("Bonus at tech 8", 10), ("Counts toward caps", 26)]
+for j, (h, w) in enumerate(ch):
+    head(CB, 5, 1 + j, h, width=w)
+r = 6
+for name, no, coef, b in PRO:
+    for sset in combos(name, b):
+        base = name.lower().replace("-", " ")
+        if "TTS" in sset:
+            base = base.replace("to sat", "to twisted sat")
+        words = [w for k, w in PRE if k in sset] + [base] + [w for k, w in POST if k in sset]
+        tot = sum(b[k] for k in sset) / 100
+        caps = []
+        if sset & {"T", "TE", "FT", "DT", "DTS", "HC", "CS", "TTS"}:
+            caps.append("twisted (5)")
+        if "R" in sset:
+            caps.append("reverse (3)")
+        if sset & {"F", "DF"}:
+            caps.append("flip (2)")
+        if coef >= 1.95:
+            caps.append("coef>=1.95 (2)")
+        if name in TUMBLE:
+            caps.append("tumbling-type (2)")
+        if name in STALLINF:
+            caps.append("stall-to-infinity (1)")
+        lab = " + ".join(lb for k, lb in zip(BK, BLABEL) if k in sset) or "-"
+        vals = [name, no, coef, " ".join(words), lab, tot, tot * 0.8, ", ".join(caps)]
+        for j, v in enumerate(vals):
+            c = CB.cell(row=r, column=1 + j, value=v)
+            c.border, c.font = border, (f_input if j == 3 else f_norm)
+            c.alignment = left if j in (0, 3, 4, 7) else center
+        CB.cell(row=r, column=3).number_format = "0.00"
+        CB.cell(row=r, column=6).number_format = "0.0%"
+        CB.cell(row=r, column=7).number_format = "0.00%"
+        r += 1
+CB.freeze_panes = "A6"
+CB.auto_filter.ref = f"A5:H{r - 1}"
+N_COMBOS = r - 6
 
 # ======================================================================= Aliases
 AS = wb.create_sheet("Aliases")
@@ -526,14 +607,14 @@ def build_round(g, rnd, prev_sheet=None):
     pilots = f"{q(res_sheet)}!$B${RK_FIRST}:$B${RK_LAST}"
     gl = GROUPS[g]["label"]
     lines = {
-        "PRO": ["Run score = (T x TC x 0.4 + C x 0.4) x (1 + B); landing not scored at Sichuan (L = 0). T = average of all scored manoeuvres (0 = failed); TC = average of the 3 highest coefficients (max 2 >= 1.95); B = sum of bonus% x score / 10.",
+        "PRO": ["Run score = (T x TC x 0.4 + C x 0.4) x (1 + B); + L x 0.2 only if Settings says landing is scored. T = average of all scored manoeuvres (0 = failed); TC = average of the 3 highest coefficients (max 2 >= 1.95); B = sum of bonus% x score / 10.",
                 "Caps per run (extras not scored, by flying order): coef >= 1.95: 2, twisted-type: 5, reverse: 3, flip: 2, stall-to-infinity: 1, tumbling-type: 2. Repetition: rounds paired 1-2, 3-4, 5 alone; C -13% per repeat (same manoeuvre + same side; reverse = different manoeuvre)."],
-        "SPORT": ["Run score = T x TC x 0.4 + C x 0.4 (no bonus; landing not scored, L = 0). T = average of all scored manoeuvres; TC = average of the 3 highest SPORT coefficients.",
+        "SPORT": ["Run score = T x TC x 0.4 + C x 0.4 (no bonus) + L x 0.2 only if Settings says landing is scored. T = average of all scored manoeuvres; TC = average of the 3 highest SPORT coefficients.",
                   "Variants (twisted, reverse, flip ...) are forbidden: that manoeuvre scores 0 (+ warning). Off-list manoeuvres and a 2nd optional (Cowboy/Corkscrew/Joker) are not scored, C -13% each. Max 2 tumbling-type. Repetition as Pro."],
         "NOVICE": ["Run score = average of the 2 best DIFFERENT manoeuvres (left/right of the same manoeuvre: the better side). No coefficient, bonus, choreography or landing.",
                    "Same manoeuvre on the same side counts only the first time in a run. Variants score 0 (+ warning). Off-list manoeuvres are not scored (+ warning)."],
     }[g]
-    title_block(ws, f"{gl} - Round {rnd}", [
+    title_block(ws, f'=IF({SS}!$B$3="","",{SS}!$B$3&" - ")&"{gl} - Round {rnd}"', [
         "Fill in the yellow cells only: pilot name (first cell of each block), manoeuvre names in flying order with the variants written in the name (e.g. 'twisted infinity tumbling twisted exit', 'rev tw joker L'), each judge's score under each manoeuvre"
         + (", each judge's choreography TOTAL and landing TOTAL, and the run penalty if any." if g != "NOVICE" else ", and the run penalty if any."),
         lines[0], lines[1] + "  Check the grey 'Read as' row: it shows how each name was understood. Unknown words -> add them on the Aliases sheet."])
@@ -546,7 +627,7 @@ def build_round(g, rnd, prev_sheet=None):
         head(ws, HEAD, CI(C_TOT), "Choreo\nTOTAL\n(0-10)", width=9,
              comment="Each judge's choreography total, as on the paper sheet.")
         head(ws, HEAD, CI(LAND), "Landing\nTOTAL\n(0-10)", width=9,
-             comment="Each judge's landing total. Only counted if Settings 'Landing scored this event?' = Yes (Sichuan: No, so it is ignored).")
+             comment="Each judge's landing total. Only counted if Settings 'Landing scored this event?' = Yes (otherwise it is ignored).")
         ws.column_dimensions[L(CI(LAND) + 1)].width = 2
     else:
         ws.column_dimensions["O"].width = 2
@@ -590,7 +671,10 @@ def build_round(g, rnd, prev_sheet=None):
                          f'TRIM({subst(X("t3"), [(t, "") for t in STRIP])})))')
             f["code"] = f'=IF({X("base")}="","",IFERROR(INDEX({AL_MAN},MATCH({X("base")},{AL_KEY},0)),""))'
             f["m"] = f'=IF({X("code")}="","",IFERROR(MATCH({X("code")},{MAN_NAME},0),""))'
-            f["var"] = f'=IF({X("t3")}="","",TRIM(' + "&".join(f'IF({has(t, X("t3"))},"{lab} ","")' for t, lab in zip(TOK, BLABEL)) + "))"
+            _dts_lab = (f'IF(AND({X("m")}<>"",N(INDEX({MAN_B["DTS"]},{X("m")}))=0,N(INDEX({MAN_B["DT"]},{X("m")}))>0),"DT ","DTS ")')
+            f["var"] = (f'=IF({X("t3")}="","",TRIM(' + "&".join(
+                (f'IF({has(t, X("t3"))},{_dts_lab},"")' if t == "#dts" else f'IF({has(t, X("t3"))},"{lab} ","")')
+                for t, lab in zip(TOK, BLABEL)) + "))")
             f["dir"] = f'=IF({X("t3")}="","",IF({has("#lt", X("t3"))},"L",IF({has("#rt", X("t3"))},"R","")))'
             f["avg"] = f'=IF({nm}="","",IF(COUNT({jr})=0,"",AVERAGE({jr})))'
             f["det"] = (f'=IF({nm}="","",IF({X("m")}="","? not recognised",{X("code")}'
@@ -814,7 +898,7 @@ def build_round(g, rnd, prev_sheet=None):
 def build_results(g, round_sheets):
     ws = wb.create_sheet(f"{g} Results")
     gl = GROUPS[g]["label"]
-    title_block(ws, f"{gl} - Pilot list and overall results", [
+    title_block(ws, f'=IF({SS}!$B$3="","",{SS}!$B$3&" - ")&"{gl} - Pilot list and overall results"', [
         "1) Type the pilot names in column B (no duplicates). The round sheets' pilot-name drop-down uses this list.",
         "2) Column C: type DQ to disqualify (a 'Ground spiral - DQ' run penalty does this automatically). Column D: total warning deductions for the event (positive, e.g. 0.5).",
         f"TOTAL = sum of all rounds flown (up to {NR}; rounds not flown count 0) - warnings. Tie -> best single run, then second-best run; still equal -> shared place, prizes of the shared places split equally. Right: results sorted by place."])
@@ -880,7 +964,7 @@ def build_results(g, round_sheets):
     c0 = ci("Check") + 2
     pub = (["Place", "Pilot"] + [f"Round {k}" for k in range(1, NR + 1)] + ["Warnings", "TOTAL", "Prize (CNY)", "helper"])
     src = ["Place", "Pilot"] + [f"Round {k}" for k in range(1, NR + 1)] + ["Warning deduction", "TOTAL", "Prize (CNY)"]
-    ws.cell(row=RK_FIRST - 2, column=c0, value=f"{gl} - results by place").font = f_bold
+    ws.cell(row=RK_FIRST - 2, column=c0, value=f'=IF({SS}!$B$3="","",{SS}!$B$3&" - ")&"{gl} - results by place"').font = f_bold
     for k, h in enumerate(pub):
         head(ws, RK_FIRST - 1, c0 + k, h, width=(18 if h == "Pilot" else 11 if h == "Prize (CNY)" else 8), fill=fill_head2)
     hc = L(c0 + len(pub) - 1)
@@ -919,7 +1003,7 @@ G.column_dimensions["B"].width = 34
 G.column_dimensions["C"].width = 30
 G.column_dimensions["D"].width = 70
 r = 2
-G.cell(row=r, column=2, value="Paragliding Aerobatics - Scoring workbook (Sichuan event, rules of 2026-12-05)").font = f_title
+G.cell(row=r, column=2, value="Paragliding Aerobatics - Scoring workbook (Pro / Sport / Novice)").font = f_title
 r += 2
 
 
@@ -945,6 +1029,8 @@ def gt(text, kind=None):
     r += 1
 
 
+gh("Before each event")
+gt("Settings: event name, weights, landing scored (Yes/No), repetition deduction and prize money. Results sheets: pilot names.", "input")
 gh("What you type - nothing else")
 gt("Pilot name  ->  manoeuvre names (with twisted / reverse / flip / L / R ... in the name, any word order)  ->  each judge's score under each manoeuvre  ->  each judge's choreography total (and landing total). Everything else is calculated.", "input")
 gt(f"Up to {NR} rounds: one sheet per round ('PRO R1' ... 'PRO R{NR}'). Rounds not flown simply stay empty.")
@@ -957,7 +1043,7 @@ gt("1. On 'PRO Results' / 'SPORT Results' / 'NOVICE Results' type the pilot name
 gt("2. After each round, open the round sheet (e.g. 'PRO R1'). Each numbered block = one pilot, like the paper sheet. Choose the pilot name in the first cell of the block (any order).")
 gt("3. Type each manoeuvre in the yellow name row, in flying order, from Manoeuvre 1. Write the variants in the name, exactly as on the paper sheet, e.g. 'twisted infinity tumbling twisted exit'.")
 gt("4. Under each manoeuvre type each judge's technical score (Judge 1-5; leave unused judge rows empty). The average is calculated.")
-gt("5. Pro / Sport: type each judge's choreography TOTAL and landing TOTAL (the totals you already work out on the paper sheet). Landing only counts if Settings says 'Yes' - at Sichuan it is 'No', so landing can be left empty.")
+gt("5. Pro / Sport: type each judge's choreography TOTAL and landing TOTAL (the totals you already work out on the paper sheet). Landing only counts if Settings says 'Yes'; if it says 'No', landing can be left empty.")
 gt("6. Pick a run penalty if needed (dangerous flying, reserve, ground spiral = DQ).")
 gt("7. Check the grey 'Read as' row (how each name was understood) and the red 'Status' row. Totals, places and prizes appear on the Results sheet.")
 gh("How to write a manoeuvre")
@@ -1001,6 +1087,7 @@ for a, b, c in var_words:
         G.cell(row=r, column=cc).border = border
     r += 1
 r += 1
+gt("Every possible manoeuvre + variant combination, with its bonus %, is listed on the 'Combinations' sheet (filter by manoeuvre).")
 gt("Manoeuvre names and short forms are on the 'Aliases' sheet (e.g. heli = Helicopter, inf = Infinity Tumbling, mac = Mac Twist). Add your own short forms there. Coefficients and bonus % are on 'Manoeuvres'.")
 gt("A judge gives 0 when the minimum is not reached: the manoeuvre counts 0 in T and its coefficient is not used for TC.")
 gh("What the workbook does automatically")
@@ -1009,7 +1096,7 @@ gt("PRO caps per run, by flying order (extra ones are not scored at all): coef >
 gt("SPORT: no bonus; run = T x TC x 0.4 + C x 0.4 with SPORT coefficients. Variants score 0 (+ warning). Off-list manoeuvres and a 2nd optional (Cowboy/Corkscrew/Joker) are not scored and cost 13% of C each. Max 2 tumbling-type.")
 gt("NOVICE: run = average of the 2 best different manoeuvres (left/right: the better side). Same manoeuvre on the same side counts once per run. Variants score 0, off-list not scored.")
 gt("Repetition (PRO, SPORT): rounds are paired 1-2 and 3-4; round 5 is on its own (with 3 rounds: 1-2 together, 3 alone). Same manoeuvre on the same side again (also within a run) costs 13% of C. Twisted/flip versions are the same manoeuvre; reverse is a different one. C after deductions = C x (1 - 13% x count), minimum 0.")
-gt("Landing: land landing at Sichuan, not scored for any group (L = 0). Ground spiral = disqualification (choose 'Ground spiral - DQ').")
+gt("Landing: counted (L x 20%, Pro and Sport) only if Settings 'Landing scored this event?' = Yes; otherwise L = 0. Ground spiral = disqualification (choose 'Ground spiral - DQ').")
 gt("Reserve thrown: technical part only (T x TC x 0.4). Dangerous flying / reserve not thrown: run = 0.")
 gt("Ranking: total = sum of runs - warning deductions; tie-break best run, then second-best run; still equal = shared place, prizes shared.")
 gh("Judges decide by hand (the workbook only flags it)")
@@ -1040,6 +1127,7 @@ if EXAMPLE:
         if penalty:
             ws.cell(row=r0, column=CI(res_col(g, "Run penalty")), value=penalty)
 
+    S["B3"] = "Example event"
     put_names("PRO", ["Pilot A", "Pilot B", "Pilot C"])
     put_block("PRO", 1, 0, "Pilot A", [
         ("twisted infinity tumbling twisted exit", [8.0, 7.5, 8.5]),
@@ -1087,7 +1175,7 @@ if EXAMPLE:
 
 order = (["Guide", "Settings"]
          + [s for g in GROUPS for s in [f"{g} Results"] + [f"{g} R{k}" for k in range(1, NR + 1)]]
-         + ["Manoeuvres", "Aliases"])
+         + ["Combinations", "Manoeuvres", "Aliases"])
 wb._sheets = [wb[n] for n in order]
 wb.active = 0
 wb.calculation.fullCalcOnLoad = True
