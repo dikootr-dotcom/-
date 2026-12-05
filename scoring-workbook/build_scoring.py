@@ -335,6 +335,7 @@ rows = [
     ("Landing weight", 0.2, "0%", "Rule 2.2: landing 20%"),
     ("Landing scored this event?", "No", "@", "Yes = landing totals count (L x 20%). No = landing not scored, L = 0 for every group (e.g. land landing without raft)."),
     ("Choreography deduction per repetition / off-list manoeuvre", 0.13, "0%", "Rule 2.4 / chapter 7: 13% of C each time (final value announced at the general briefing)"),
+    ("PRO bonus scaled by technical score?", "Yes", "@", "Yes = bonus % x technical score / 10 (FAI 6.6.1, AWT / Cat 1): a poorly flown trick earns less bonus. No = full bonus % whatever the score (FAI allows this for other events). A failed trick (0) never earns a bonus."),
 ]
 for i, (k, v, fmt, note) in enumerate(rows):
     r = 4 + i
@@ -343,7 +344,8 @@ for i, (k, v, fmt, note) in enumerate(rows):
     c.font, c.fill, c.border, c.number_format, c.alignment = f_input, fill_input, border, fmt, center
     S.cell(row=r, column=3, value=note).font = f_note
 add_list(S, "B7", '"Yes,No"')
-W_T, W_C, W_L, LAND_ON, REP = (f"{SS}!$B$4", f"{SS}!$B$5", f"{SS}!$B$6", f"{SS}!$B$7", f"{SS}!$B$8")
+add_list(S, "B9", '"Yes,No"')
+W_T, W_C, W_L, LAND_ON, REP, B_SCALED = (f"{SS}!$B$4", f"{SS}!$B$5", f"{SS}!$B$6", f"{SS}!$B$7", f"{SS}!$B$8", f"{SS}!$B$9")
 S["A11"] = "Prize money (CNY)"
 S["A11"].font = f_bold
 for j, h in enumerate(["Place", "Pro", "Sport", "Novice"]):
@@ -454,7 +456,7 @@ def combos(name, b):
 CB = wb.create_sheet("Combinations")
 title_block(CB, "All manoeuvre + variant combinations (PRO) - reference only, nothing to fill in", [
     "Write the manoeuvre like column D (word order free, L / R can be added anywhere). Combinations are recognised automatically - they do not need to be on the Aliases sheet.",
-    "Bonus used in the score = bonus % x technical score / 10 (FAI 6.6.1), e.g. 9% at a technical score of 6.0 gives 5.4%. Mutually exclusive bonuses (FAI 5.1) are left out of this list."])
+    "Bonus used in the score = bonus % x technical score / 10 (FAI 6.6.1), e.g. 9% at a technical score of 6.0 gives 5.4% (if Settings 'bonus scaled' = No: the full bonus %). Mutually exclusive bonuses (FAI 5.1) are left out of this list."])
 ch = [("Manoeuvre", 24), ("FAI no.", 8), ("Coef", 7), ("How to write it", 46), ("Variants", 26), ("Bonus %", 9),
       ("Bonus at tech 8", 10), ("Counts toward caps", 26)]
 for j, (h, w) in enumerate(ch):
@@ -607,7 +609,7 @@ def build_round(g, rnd, prev_sheet=None):
     pilots = f"{q(res_sheet)}!$B${RK_FIRST}:$B${RK_LAST}"
     gl = GROUPS[g]["label"]
     lines = {
-        "PRO": ["Run score = (T x TC x 0.4 + C x 0.4) x (1 + B); + L x 0.2 only if Settings says landing is scored. T = average of all scored manoeuvres (0 = failed); TC = average of the 3 highest coefficients (max 2 >= 1.95); B = sum of bonus% x score / 10.",
+        "PRO": ["Run score = (T x TC x 0.4 + C x 0.4) x (1 + B); + L x 0.2 only if Settings says landing is scored. T = average of all scored manoeuvres (0 = failed); TC = average of the 3 highest coefficients (max 2 >= 1.95); B = sum of bonus% x score / 10 (or full bonus % if Settings says not scaled).",
                 "Caps per run (extras not scored, by flying order): coef >= 1.95: 2, twisted-type: 5, reverse: 3, flip: 2, stall-to-infinity: 1, tumbling-type: 2. Repetition: rounds paired 1-2, 3-4, 5 alone; C -13% per repeat (same manoeuvre + same side; reverse = different manoeuvre)."],
         "SPORT": ["Run score = T x TC x 0.4 + C x 0.4 (no bonus) + L x 0.2 only if Settings says landing is scored. T = average of all scored manoeuvres; TC = average of the 3 highest SPORT coefficients.",
                   "Variants (twisted, reverse, flip ...) are forbidden: that manoeuvre scores 0 (+ warning). Off-list manoeuvres and a 2nd optional (Cowboy/Corkscrew/Joker) are not scored, C -13% each. Max 2 tumbling-type. Repetition as Pro."],
@@ -714,7 +716,7 @@ def build_round(g, rnd, prev_sheet=None):
                     f["bonus"] = f'=IF({nm}="","",{X("bt")})'
                 else:
                     f["bonus"] = (f'=IF({nm}="","",IF(AND({X("rpt")}=1,COUNTIFS({PREV("code")},{X("code")},{PREV("bt")},">0")>0),0,{X("bt")}))')
-                f["B"] = f'=N({X("bonus")})*N({X("avg")})/10'
+                f["B"] = f'=N({X("bonus")})*IF({B_SCALED}="No",1,N({X("avg")})/10)'
                 f["key"] = f'=IF({X("scored")}=0,"",{pilot}&"|"&{X("code")}&"|"&{X("dir")}&"|"&IF({X("rv")}=1,"R",""))'
             elif g == "SPORT":
                 f["typ"] = f'=IF({ok_m},IF({idx(MAN_STYPE)}="","Off-list",{idx(MAN_STYPE)}),"")'
@@ -1091,7 +1093,7 @@ gt("Every possible manoeuvre + variant combination, with its bonus %, is listed 
 gt("Manoeuvre names and short forms are on the 'Aliases' sheet (e.g. heli = Helicopter, inf = Infinity Tumbling, mac = Mac Twist). Add your own short forms there. Coefficients and bonus % are on 'Manoeuvres'.")
 gt("A judge gives 0 when the minimum is not reached: the manoeuvre counts 0 in T and its coefficient is not used for TC.")
 gh("What the workbook does automatically")
-gt("PRO: T = average of all scored manoeuvres; TC = average of the 3 highest coefficients (max 2 that are >= 1.95; missing = 0); B = sum of bonus% x technical score / 10; run = (T x TC x 0.4 + C x 0.4) x (1 + B).")
+gt("PRO: T = average of all scored manoeuvres; TC = average of the 3 highest coefficients (max 2 that are >= 1.95; missing = 0); B = sum of bonus% x technical score / 10 (Settings can switch this to the full bonus %); run = (T x TC x 0.4 + C x 0.4) x (1 + B).")
 gt("PRO caps per run, by flying order (extra ones are not scored at all): coef >= 1.95: 2, twisted-type: 5, reverse: 3, flip: 2, stall-to-infinity: 1, tumbling-type: 2. Tail Slide, Wingovers and Stall can be repeated, but their variant bonus is given once per run.")
 gt("SPORT: no bonus; run = T x TC x 0.4 + C x 0.4 with SPORT coefficients. Variants score 0 (+ warning). Off-list manoeuvres and a 2nd optional (Cowboy/Corkscrew/Joker) are not scored and cost 13% of C each. Max 2 tumbling-type.")
 gt("NOVICE: run = average of the 2 best different manoeuvres (left/right: the better side). Same manoeuvre on the same side counts once per run. Variants score 0, off-list not scored.")
