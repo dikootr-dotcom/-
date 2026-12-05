@@ -269,6 +269,48 @@ ALIASES = [
     ("helifly", "HeliFly"), ("heli fly", "HeliFly"), ("satfly", "SatFly"), ("sat fly", "SatFly"),
     ("misty to tumbling", "Misty to Tumbling"), ("misty to tumble", "Misty to Tumbling"),
 ]
+# more spellings judges use (combinations with twisted / reverse / flip / L / R are NOT needed here)
+ALIASES += [
+    ("tail", "Tail Slide"), ("tail slides", "Tail Slide"),
+    ("asymetric spiral", "Asymmetric Spiral"), ("asym spirals", "Asymmetric Spiral"), ("asymmetric spirals", "Asymmetric Spiral"),
+    ("wo", "Wingovers"), ("loopings", "Looping"), ("loops", "Looping"),
+    ("asymm sat", "Asymmetric SAT"), ("asymetrique sat", "Asymmetric SAT"),
+    ("fullstall", "Stall"), ("misty flips", "Misty Flip"), ("mistys", "Misty Flip"),
+    ("x chopper sat", "X-Chopper to SAT"), ("chopper sat", "X-Chopper to SAT"), ("xchopper sat", "X-Chopper to SAT"),
+    ("misty sat", "Misty to SAT"), ("helicopters", "Helicopter"), ("helicoptere", "Helicopter"),
+    ("mc twist", "Mac Twist"), ("mac twists", "Mac Twist"),
+    ("misty heli", "Misty to Helicopter"), ("misty helico", "Misty to Helicopter"), ("misty helicopter", "Misty to Helicopter"),
+    ("misty misty", "Misty to Misty"), ("twisters", "Twister"), ("tumb", "Tumbling"), ("tumblings", "Tumbling"),
+    ("antirhythmic sat", "Anti-Rhythmic SAT"), ("antirythmic", "Anti-Rhythmic SAT"), ("antirythmic sat", "Anti-Rhythmic SAT"),
+    ("anti rhytmic", "Anti-Rhythmic SAT"), ("anti rhytmic sat", "Anti-Rhythmic SAT"),
+    ("sat heli", "SAT to Helicopter"), ("sat helico", "SAT to Helicopter"), ("sat helicopter", "SAT to Helicopter"),
+    ("heli sat", "Helicopter to SAT"), ("helico sat", "Helicopter to SAT"), ("helicopter sat", "Helicopter to SAT"),
+    ("mac sat", "Mac Twist to SAT"), ("mac twist sat", "Mac Twist to SAT"), ("mactwist sat", "Mac Twist to SAT"),
+    ("mac heli", "Mac Twist to Helicopter"), ("mac helico", "Mac Twist to Helicopter"), ("mac twist heli", "Mac Twist to Helicopter"),
+    ("mac twist to helico", "Mac Twist to Helicopter"), ("mactwist heli", "Mac Twist to Helicopter"),
+    ("infinity tumble", "Infinity Tumbling"), ("infinity tumb", "Infinity Tumbling"), ("inf tumb", "Infinity Tumbling"),
+    ("inf tumble", "Infinity Tumbling"), ("infinite tumble", "Infinity Tumbling"), ("infinities", "Infinity Tumbling"),
+    ("cowboys", "Cowboy"), ("super cow boy", "SuperCowboy"), ("cow boy", "Cowboy"),
+    ("cork", "Corkscrew"), ("corkscrews", "Corkscrew"), ("jokers", "Joker"),
+    ("mac tumbling", "Mac Twist to Tumbling"), ("mac twist tumbling", "Mac Twist to Tumbling"), ("mac to tumble", "Mac Twist to Tumbling"),
+    ("mactwist tumbling", "Mac Twist to Tumbling"),
+    ("rhytmic", "Rhythmic SAT"), ("rhytmic sat", "Rhythmic SAT"),
+    ("x chopper tumbling", "X-Chopper to Tumbling"), ("chopper tumbling", "X-Chopper to Tumbling"), ("x chopper to tumble", "X-Chopper to Tumbling"),
+    ("super stall to inf", "Super Stall to Infinity"), ("super stall to infinite", "Super Stall to Infinity"),
+    ("superstall infinity", "Super Stall to Infinity"), ("superstall to inf", "Super Stall to Infinity"),
+    ("super stall to infinite tumbling", "Super Stall to Infinity"),
+    ("flat stall to inf", "Flat Stall to Infinity"), ("flat stall to infinite", "Flat Stall to Infinity"),
+    ("flatstall to infinity", "Flat Stall to Infinity"), ("flatstall infinity", "Flat Stall to Infinity"),
+    ("flat stall to infinite tumbling", "Flat Stall to Infinity"),
+    ("mac twist fly", "MacFly"), ("misty to tailslide to infinity", "MistyFly"), ("mactwist to tailslide to infinity", "MacFly"),
+    ("helico fly", "HeliFly"), ("helicofly", "HeliFly"),
+    ("misty tumbling", "Misty to Tumbling"), ("misty tumb", "Misty to Tumbling"), ("misty to tumb", "Misty to Tumbling"),
+]
+_seen = set()
+ALIASES = [a for a in ALIASES + [(n.lower().replace("-", " "), n) for n, *_ in PRO]
+           if not (a[0] in _seen or _seen.add(a[0]))]
+
+
 PEN = ["Dangerous flying - run 0", "Reserve should have been thrown - run 0", "Reserve thrown - technical only",
        "Ground spiral - DQ"]
 PEN_LIST = '"' + ",".join(PEN) + '"'
@@ -327,9 +369,10 @@ MS = wb.create_sheet("Manoeuvres")
 SM = q("Manoeuvres")
 mh = (["Manoeuvre", "FAI no.", "PRO coef", "PRO repeatable", "PRO stall-to-infinity", "PRO tumbling-type"]
       + [f"{b}\n{lab}" for b, lab in zip(BNAME, BLABEL)]
-      + ["SPORT coef", "SPORT type", "SPORT tumbling-type", "SPORT repeatable", "NOVICE type", "NOVICE left/right", "NOVICE minimum", "Notes"])
+      + ["SPORT coef", "SPORT type", "SPORT tumbling-type", "SPORT repeatable", "NOVICE type", "NOVICE left/right", "NOVICE minimum", "Notes",
+         "PRO: variants that give a bonus (write them in the name, any combination)"])
 for j, h in enumerate(mh):
-    w = 24 if j == 0 else 40 if h in ("NOVICE minimum", "Notes") else 10
+    w = 24 if j == 0 else 40 if h in ("NOVICE minimum", "Notes") else 60 if h.startswith("PRO: variants") else 10
     head(MS, 1, 1 + j, h, width=w)
 MS.row_dimensions[1].height = 44
 for i, (name, no, coef, b) in enumerate(PRO):
@@ -340,12 +383,15 @@ for i, (name, no, coef, b) in enumerate(PRO):
     vals += [SPORT.get(name), ("Optional" if name in SPORT_OPT else "List") if name in SPORT else None,
              "Yes" if name in SPORT_TUMBLE else None, "Yes" if name in SPORT_REPEAT else None]
     nv = NOVICE.get(name)
-    vals += [nv[0] if nv else None, nv[1] if nv else None, nv[2] if nv else None, PRO_NOTES.get(name)]
+    WORD = dict(T="twisted", TE="twisted exit", FT="full twisted", DT="devil twist", DTS="devil twist stall", HC="hardcore",
+                CS="cab slide", TTS="to twisted sat", R="reverse", F="flip", DF="double flip")
+    bw = ", ".join(f"{WORD[k]} {b[k]:g}%" for k in BK if k in b) or "none"
+    vals += [nv[0] if nv else None, nv[1] if nv else None, nv[2] if nv else None, PRO_NOTES.get(name), bw]
     for j, v in enumerate(vals):
         c = MS.cell(row=r, column=1 + j, value=v)
         c.border = border
         c.font = f_norm if j in (0, 1) else f_input
-        c.alignment = left if j in (0, len(vals) - 2, len(vals) - 1) else center
+        c.alignment = left if j in (0, len(vals) - 3, len(vals) - 2, len(vals) - 1) else center
         if 6 <= j <= 16:
             c.number_format = "0.0%"
         if j in (2, 17):
@@ -380,6 +426,7 @@ notes = [
     "2. The words that are left must be exactly one entry of column A (e.g. 'misty to heli'). Word order of the variants does not matter.",
     "3. Add your own short forms in the empty rows at the bottom (e.g. 'inf tumb' -> Infinity Tumbling).",
     "   Do not use variant words inside an alias, and pick the manoeuvre from the drop-down in column B.",
+    "   Combinations do NOT need their own line: 'twisted joker reverse' = Joker + twisted + reverse automatically.",
     "4. Hyphens, commas, brackets and + / . are treated as spaces, so 'X-Chopper' = 'x chopper'.",
 ]
 for i, t in enumerate(notes):
