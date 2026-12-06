@@ -312,7 +312,7 @@ ALIASES = [a for a in ALIASES + [(n.lower().replace("-", " "), n) for n, *_ in P
 
 
 PEN = ["Dangerous flying - run 0", "Reserve should have been thrown - run 0", "Reserve thrown - technical only",
-       "Ground spiral - DQ"]
+       "Ground spiral - DQ", "Disqualified - other reason"]
 PEN_LIST = '"' + ",".join(PEN) + '"'
 
 wb = Workbook()
@@ -581,9 +581,9 @@ RES0 = CI("R")                                    # run results (Q = spacer)
 NR = 5                                            # rounds
 
 RESULT_COLS = {
-    "PRO": ["T", "TC", "B", "C avg", "Repeats", "C after deductions", "L", "Run penalty", "RUN SCORE", "Notes"],
-    "SPORT": ["T", "TC", "C avg", "Repeats", "Off-list", "C after deductions", "L", "Run penalty", "RUN SCORE", "Notes"],
-    "NOVICE": ["Best", "2nd best", "Distinct scored", "Run penalty", "RUN SCORE", "Notes"],
+    "PRO": ["T", "TC", "B", "C avg", "Repeats", "C after deductions", "L", "Warnings", "Run penalty", "RUN SCORE", "Notes"],
+    "SPORT": ["T", "TC", "C avg", "Repeats", "Off-list", "C after deductions", "L", "Warnings", "Run penalty", "RUN SCORE", "Notes"],
+    "NOVICE": ["Best", "2nd best", "Distinct scored", "Warnings", "Run penalty", "RUN SCORE", "Notes"],
 }
 
 
@@ -635,7 +635,8 @@ def build_round(g, rnd, prev_sheet=None):
         ws.column_dimensions["O"].width = 2
     for k, h in enumerate(RESULT_COLS[g]):
         w = 36 if h == "Notes" else 20 if h == "Run penalty" else 9
-        head(ws, HEAD, res_start(g) + k, h, width=w, fill=(fill_head if h == "Run penalty" else fill_head2))
+        head(ws, HEAD, res_start(g) + k, h, width=w, fill=(fill_head if h in ("Run penalty", "Warnings") else fill_head2),
+             comment=("Warning deductions given in this run (positive, e.g. 0.5). They are taken off the pilot's TOTAL on the Results sheet." if h == "Warnings" else None))
 
     vis, hel = visible_rows(g), helper_rows(g)
     H = block_height(g)
@@ -804,10 +805,9 @@ def build_round(g, rnd, prev_sheet=None):
         lu = f"{LAND}{R['j1']}:{LAND}{R['j' + str(NJ)]}"
         statusr = f"${M1}${R['status']}:${MN}${R['status']}"
         common_notes = (f'&IF(COUNTIFS({statusr},"<>OK",{statusr},"?*")>0,"Check manoeuvre status. ","")'
-                        f'&IF(COUNTIF({pilots},{pilot})=0,"Name not in the pilot list. ","")'
-                        f'&IF({rc("Run penalty")}="{PEN[3]}","Ground spiral: pilot DISQUALIFIED. ","")')
+                        f'&IF(OR({rc("Run penalty")}="{PEN[3]}",{rc("Run penalty")}="{PEN[4]}"),"Pilot DISQUALIFIED. ","")')
         pen = rc("Run penalty")
-        zero = f'OR({pen}="{PEN[0]}",{pen}="{PEN[1]}",{pen}="{PEN[3]}")'
+        zero = f'OR({pen}="{PEN[0]}",{pen}="{PEN[1]}",{pen}="{PEN[3]}",{pen}="{PEN[4]}")'
         reserve = f'{pen}="{PEN[2]}"'
         if g in ("PRO", "SPORT"):
             sc = f"${M1}${R['scored']}:${MN}${R['scored']}"
@@ -882,7 +882,11 @@ def build_round(g, rnd, prev_sheet=None):
         add_list(ws, f"{res_col(g, 'Run penalty')}{rn}", PEN_LIST)
         style(ws, rn, rn, CI(res_col(g, "RUN SCORE")), CI(res_col(g, "RUN SCORE")), "key", "0.000", top=True)
         style(ws, rn, rn, CI(res_col(g, "Notes")), CI(res_col(g, "Notes")), "warn", top=True)
-        add_list(ws, f"B{rn}", pilots, "Pilot name (from the Results sheet list)")
+        add_list(ws, f"B{rn}", pilots, "Type the pilot name, or pick a name already entered (same spelling every round)", strict=False)
+        style(ws, rn, rn, CI(res_col(g, "Warnings")), CI(res_col(g, "Warnings")), "input", "0.0", top=True)
+        _dv = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
+        ws.add_data_validation(_dv)
+        _dv.add(f"{res_col(g, 'Warnings')}{rn}")
         # helper rows: hidden + grouped
         for n in hel:
             ws.row_dimensions[R[n]].outlineLevel = 1
@@ -901,12 +905,12 @@ def build_results(g, round_sheets):
     ws = wb.create_sheet(f"{g} Results")
     gl = GROUPS[g]["label"]
     title_block(ws, f'=IF({SS}!$B$3="","",{SS}!$B$3&" - ")&"{gl} - Pilot list and overall results"', [
-        "1) Type the pilot names in column B (no duplicates). The round sheets' pilot-name drop-down uses this list.",
-        "2) Column C: type DQ to disqualify (a 'Ground spiral - DQ' run penalty does this automatically). Column D: total warning deductions for the event (positive, e.g. 0.5).",
+        f"Nothing to type here. Pilots appear automatically once their name is typed on any round sheet (max {N_PILOTS} per group; same spelling in every round).",
+        "DQ comes from a 'Ground spiral - DQ' or 'Disqualified - other reason' run penalty; Warnings = sum of the 'Warnings' cells of all rounds.",
         f"TOTAL = sum of all rounds flown (up to {NR}; rounds not flown count 0) - warnings. Tie -> best single run, then second-best run; still equal -> shared place, prizes of the shared places split equally. Right: results sorted by place."])
-    names = (["No.", "Pilot", "DQ", "Warning deduction"] + [f"Round {k}" for k in range(1, NR + 1)]
+    names = (["No.", "Pilot", "DQ", "Warnings"] + [f"Round {k}" for k in range(1, NR + 1)]
              + ["TOTAL", "Best run", "2nd run", "Ranked", "Place", "Tied", "Prize (CNY)", "Sort key", "Check"])
-    widths = {"No.": 5, "Pilot": 18, "DQ": 6, "Warning deduction": 10, "TOTAL": 10, "Ranked": 7, "Place": 7,
+    widths = {"No.": 5, "Pilot": 18, "DQ": 6, "Warnings": 9, "TOTAL": 10, "Ranked": 7, "Place": 7,
               "Tied": 6, "Prize (CNY)": 11, "Sort key": 8, "Check": 30}
     C = {n: L(1 + k) for k, n in enumerate(names)}
     for k, h in enumerate(names):
@@ -918,17 +922,40 @@ def build_results(g, round_sheets):
     H = block_height(g)
     last = FIRST + N_PILOTS * H - 1
     R1, RN = C["Round 1"], C[f"Round {NR}"]
+    # hidden helper: every pilot-name cell of every round, first appearances numbered 1, 2, 3 ...
+    hc0 = CI(C["Check"]) + 2 + (2 + NR + 4) + 2
+    hN, hNew, hIdx = L(hc0), L(hc0 + 1), L(hc0 + 2)
+    for j, h in enumerate(["all names", "new", "no."]):
+        head(ws, RK_FIRST - 1, hc0 + j, h, width=12, fill=fill_head2)
+    hr = RK_FIRST
+    for rs in round_sheets:
+        for i in range(N_PILOTS):
+            src = f"{q(rs.title)}!$B${block_first(g, i)}"
+            ws[f"{hN}{hr}"] = f'=IF({src}="","",{src})'
+            prev = f'COUNTIF(${hN}${RK_FIRST}:{hN}{hr - 1},{hN}{hr})' if hr > RK_FIRST else "0"
+            ws[f"{hNew}{hr}"] = f'=IF({hN}{hr}="",0,IF({prev}=0,1,0))'
+            ws[f"{hIdx}{hr}"] = f'=IF({hNew}{hr}=1,SUM(${hNew}${RK_FIRST}:{hNew}{hr}),"")'
+            hr += 1
+    H_LAST = hr - 1
+    for cc in (hN, hNew, hIdx):
+        ws.column_dimensions.group(cc, cc, hidden=True)
     for i in range(N_PILOTS):
         r = RK_FIRST + i
         ws.cell(row=r, column=1, value=i + 1)
-        dq_auto, checks = [], []
+        ws[f"B{r}"] = f'=IFERROR(INDEX(${hN}${RK_FIRST}:${hN}${H_LAST},MATCH({i + 1},${hIdx}${RK_FIRST}:${hIdx}${H_LAST},0)),"")'
+        dq_auto, checks, warns = [], [], []
         for k, rs in enumerate(round_sheets):
             S_ = q(rs.title)
             ws[f"{C[f'Round {k + 1}']}{r}"] = (f'=IF($B{r}="","",SUMIFS({S_}!${sc_col}${FIRST}:${sc_col}${last},'
                                                 f'{S_}!$B${FIRST}:$B${last},$B{r}))')
             dq_auto.append(f'COUNTIFS({S_}!${pen_col}${FIRST}:${pen_col}${last},"{PEN[3]}",{S_}!$B${FIRST}:$B${last},$B{r})')
+            dq_auto.append(f'COUNTIFS({S_}!${pen_col}${FIRST}:${pen_col}${last},"{PEN[4]}",{S_}!$B${FIRST}:$B${last},$B{r})')
+            wc = res_col(g, "Warnings")
+            warns.append(f'SUMIFS({S_}!${wc}${FIRST}:${wc}${last},{S_}!$B${FIRST}:$B${last},$B{r})')
             checks.append(f'IF(COUNTIF({S_}!$B${FIRST}:$B${last},$B{r})>1,"Entered twice in R{k + 1}. ","")')
-        dq = f'OR(UPPER($C{r})="DQ",{"+".join(dq_auto)}>0)'
+        ws[f"C{r}"] = f'=IF($B{r}="","",IF({"+".join(dq_auto)}>0,"DQ",""))'
+        ws[f"D{r}"] = f'=IF($B{r}="","",{"+".join(warns)})'
+        dq = f'$C{r}="DQ"'
         runs = f"{R1}{r}:{RN}{r}"
         ws[f"{C['TOTAL']}{r}"] = f'=IF($B{r}="","",ROUND(SUM({runs})-N(D{r}),3))'
         ws[f"{C['Best run']}{r}"] = f'=IF($B{r}="","",ROUND(MAX({runs}),3))'
@@ -942,11 +969,12 @@ def build_results(g, round_sheets):
         ws[f"{TI}{r}"] = f'=IF(ISNUMBER({P}{r}),COUNTIFS({rng("Place")},{P}{r}),"")'
         ws[f"{C['Prize (CNY)']}{r}"] = (f'=IF(ISNUMBER({P}{r}),SUMIFS({PRIZE_COL[g]},{PRIZE_RANK},">="&{P}{r},{PRIZE_RANK},"<="&({P}{r}+{TI}{r}-1))/{TI}{r},"")')
         ws[f"{C['Sort key']}{r}"] = f'=IF(ISNUMBER({P}{r}),{P}{r}*1000+A{r},"")'
-        ws[f"{C['Check']}{r}"] = f'=IF($B{r}="","",TRIM(IF(COUNTIF({rng("Pilot")},$B{r})>1,"Duplicate name. ","")&{"&".join(checks)}))'
+        ws[f"{C['Check']}{r}"] = f'=IF($B{r}="","",TRIM({"&".join(checks)}))'
     ci = lambda n: CI(C[n])
     style(ws, RK_FIRST, RK_LAST, 1, 1, "calc")
-    style(ws, RK_FIRST, RK_LAST, 2, 3, "input")
-    style(ws, RK_FIRST, RK_LAST, 4, 4, "input", "0.0")
+    style(ws, RK_FIRST, RK_LAST, 2, 3, "calc")
+    style(ws, RK_FIRST, RK_LAST, 2, 2, "key")
+    style(ws, RK_FIRST, RK_LAST, 4, 4, "calc", "0.0")
     style(ws, RK_FIRST, RK_LAST, ci("Round 1"), ci("2nd run"), "calc", "0.000")
     style(ws, RK_FIRST, RK_LAST, ci("TOTAL"), ci("TOTAL"), "key", "0.000")
     style(ws, RK_FIRST, RK_LAST, ci("Ranked"), ci("Sort key"), "calc")
@@ -955,17 +983,13 @@ def build_results(g, round_sheets):
     style(ws, RK_FIRST, RK_LAST, ci("Check"), ci("Check"), "warn")
     for r in range(RK_FIRST, RK_LAST + 1):
         ws.cell(row=r, column=2).alignment = left
-    add_list(ws, f"C{RK_FIRST}:C{RK_LAST}", '"DQ"')
-    dv = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
-    ws.add_data_validation(dv)
-    dv.add(f"D{RK_FIRST}:D{RK_LAST}")
     for n in ("Ranked", "Sort key"):
         ws.column_dimensions.group(C[n], C[n], hidden=True)
 
     # published results, sorted by place
     c0 = ci("Check") + 2
     pub = (["Place", "Pilot"] + [f"Round {k}" for k in range(1, NR + 1)] + ["Warnings", "TOTAL", "Prize (CNY)", "helper"])
-    src = ["Place", "Pilot"] + [f"Round {k}" for k in range(1, NR + 1)] + ["Warning deduction", "TOTAL", "Prize (CNY)"]
+    src = ["Place", "Pilot"] + [f"Round {k}" for k in range(1, NR + 1)] + ["Warnings", "TOTAL", "Prize (CNY)"]
     ws.cell(row=RK_FIRST - 2, column=c0, value=f'=IF({SS}!$B$3="","",{SS}!$B$3&" - ")&"{gl} - results by place"').font = f_bold
     for k, h in enumerate(pub):
         head(ws, RK_FIRST - 1, c0 + k, h, width=(18 if h == "Pilot" else 11 if h == "Prize (CNY)" else 8), fill=fill_head2)
@@ -1032,7 +1056,7 @@ def gt(text, kind=None):
 
 
 gh("Before each event")
-gt("Settings: event name, weights, landing scored (Yes/No), repetition deduction and prize money. Results sheets: pilot names.", "input")
+gt("Settings: event name, weights, landing scored (Yes/No), repetition deduction, bonus scaling and prize money.", "input")
 gh("What you type - nothing else")
 gt("Pilot name  ->  manoeuvre names (with twisted / reverse / flip / L / R ... in the name, any word order)  ->  each judge's score under each manoeuvre  ->  each judge's choreography total (and landing total). Everything else is calculated.", "input")
 gt(f"Up to {NR} rounds: one sheet per round ('PRO R1' ... 'PRO R{NR}'). Rounds not flown simply stay empty.")
@@ -1041,12 +1065,12 @@ gt("Yellow, blue text = cells you fill in (pilot name, manoeuvre names, judges' 
 gt("Grey = calculated, do not edit.  Red text = status / things to check.", "calc")
 gt("Green, bold = run score, total, place.", "key")
 gh("Steps (same for the three groups)")
-gt("1. On 'PRO Results' / 'SPORT Results' / 'NOVICE Results' type the pilot names in column B.")
-gt("2. After each round, open the round sheet (e.g. 'PRO R1'). Each numbered block = one pilot, like the paper sheet. Choose the pilot name in the first cell of the block (any order).")
+gt("1. After each round, open the round sheet (e.g. 'PRO R1'). Each numbered block = one pilot, like the paper sheet.")
+gt("2. Type the pilot name in the first cell of the block (any order). From the 2nd round on you can also pick it from the drop-down - use the same spelling every round. The Results sheet lists every pilot automatically.")
 gt("3. Type each manoeuvre in the yellow name row, in flying order, from Manoeuvre 1. Write the variants in the name, exactly as on the paper sheet, e.g. 'twisted infinity tumbling twisted exit'.")
 gt("4. Under each manoeuvre type each judge's technical score (Judge 1-5; leave unused judge rows empty). The average is calculated.")
 gt("5. Pro / Sport: type each judge's choreography TOTAL and landing TOTAL (the totals you already work out on the paper sheet). Landing only counts if Settings says 'Yes'; if it says 'No', landing can be left empty.")
-gt("6. Pick a run penalty if needed (dangerous flying, reserve, ground spiral = DQ).")
+gt("6. If needed: type warning deductions for this run in 'Warnings' (e.g. 0.5) and pick a run penalty (dangerous flying, reserve, ground spiral = DQ, other DQ).")
 gt("7. Check the grey 'Read as' row (how each name was understood) and the red 'Status' row. Totals, places and prizes appear on the Results sheet.")
 gh("How to write a manoeuvre")
 gt("Manoeuvre name + any variant words, in any order. Case, hyphens, commas and brackets do not matter. Examples:")
@@ -1102,7 +1126,7 @@ gt("Landing: counted (L x 20%, Pro and Sport) only if Settings 'Landing scored t
 gt("Reserve thrown: technical part only (T x TC x 0.4). Dangerous flying / reserve not thrown: run = 0.")
 gt("Ranking: total = sum of runs - warning deductions; tie-break best run, then second-best run; still equal = shared place, prizes shared.")
 gh("Judges decide by hand (the workbook only flags it)")
-gt("All warnings (order rules, forbidden variants, off-list in Novice, discipline) - enter the deduction on the Results sheet, column D.")
+gt("All warnings (order rules, forbidden variants, off-list in Novice, discipline) - type the deduction in the 'Warnings' cell of that pilot's run.")
 gt("Mutually exclusive bonuses on one manoeuvre (e.g. Twisted + Hardcore on Tumbling) - see the Notes column on 'Manoeuvres'; the workbook adds every bonus written.")
 gt("Declaring flips before take-off; X-Chopper/Misty to Tumbling in the same run as a stall-to-infinity manoeuvre.")
 gh("Capacity")
@@ -1111,8 +1135,7 @@ gt(f"{NR} rounds, {N_PILOTS} pilots per group, {NM} manoeuvres and {NJ} judges p
 # ======================================================================= Example data
 if EXAMPLE:
     def put_names(g, names):
-        for i, n in enumerate(names):
-            RESULTS[g].cell(row=RK_FIRST + i, column=2, value=n)
+        pass  # the Results pilot list is now automatic
 
     def put_block(g, rnd, i, pilot, moves, choreo=None, penalty=None):
         ws = ROUNDS[g][rnd - 1]
@@ -1158,6 +1181,7 @@ if EXAMPLE:
     put_block("PRO", 3, 0, "Pilot A", [("rev tw joker L", [8.0, 8.0, 8.0]), ("esfera", [7, 7, 7])], choreo=[7.0, 7.0, 7.0])
     put_block("PRO", 4, 0, "Pilot A", [("joker L twisted rev", [8.0, 8.0, 8.0]), ("misty to misty", [7, 7, 7])], choreo=[7.0, 7.0, 7.0])
     put_block("PRO", 5, 0, "Pilot A", [("rev tw joker L", [8.0, 8.0, 8.0])], choreo=[7.0, 7.0, 7.0])
+    ROUNDS["PRO"][1].cell(row=block_first("PRO", 0), column=CI(res_col("PRO", "Warnings")), value=0.5)
     put_block("PRO", 2, 1, "Pilot B", [("sat", [9, 9, 9])], choreo=[5, 5, 5], penalty=PEN[3])
 
     put_names("SPORT", ["Pilot C", "Pilot D"])
