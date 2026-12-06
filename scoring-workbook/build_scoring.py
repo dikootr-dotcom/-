@@ -423,9 +423,10 @@ for i, (name, no, coef, b) in enumerate(PRO):
         if j in (2, 17):
             c.number_format = "0.00"
 nman = len(PRO)
-MS.cell(row=nman + 3, column=1, value="Source: FAI Sporting Code S7B 2025, section 5.1 (solo manoeuvres); SPORT and NOVICE columns from the event rules chapters 5 and 6.").font = f_note
-MS.cell(row=nman + 4, column=1, value="SPORT type: List = allowed; Optional = Cowboy / Corkscrew / Joker (first one in a run counts, later ones are off-list); empty = off-list (not scored, C -13%). NOVICE type: empty = off-list.").font = f_note
-MS.cell(row=nman + 5, column=1, value="The manoeuvre names in column A are what the round sheets display. Do not rename them without also changing the Aliases sheet.").font = f_note
+MS.cell(row=MAN_ROWS + 3, column=1, value="Source: FAI Sporting Code S7B 2025, section 5.1 (solo manoeuvres); SPORT and NOVICE columns from the event rules chapters 5 and 6.").font = f_note
+MS.cell(row=MAN_ROWS + 4, column=1, value="SPORT type: List = allowed; Optional = Cowboy / Corkscrew / Joker (first one in a run counts, later ones are off-list); empty = off-list (not scored, C -13%). NOVICE type: empty = off-list.").font = f_note
+MS.cell(row=MAN_ROWS + 5, column=1, value="The manoeuvre names in column A are what the round sheets display. Do not rename them without also changing the Aliases sheet.").font = f_note
+MS.cell(row=MAN_ROWS + 6, column=1, value=f"New manoeuvre: type its name in the first empty row under the list (rows 2-{MAN_ROWS + 1} are read), fill coef / bonus % / group columns, then add its spellings on Aliases.").font = f_note
 MS.freeze_panes = "B2"
 
 
@@ -544,7 +545,7 @@ style(AS, 2, N_ALIAS + 1, 3, 3, "calc")
 for r in range(2, N_ALIAS + 2):
     AS.cell(row=r, column=1).alignment = left
     AS.cell(row=r, column=2).alignment = left
-add_list(AS, f"B2:B{N_ALIAS + 1}", f"{SM}!$A$2:$A${nman + 1}")
+add_list(AS, f"B2:B{N_ALIAS + 1}", f"{SM}!$A$2:$A${MAN_ROWS + 1}")   # new manoeuvres added on Manoeuvres appear too
 AS.freeze_panes = "A2"
 AL_KEY = f"{SA}!$C$2:$C${N_ALIAS + 1}"
 AL_MAN = f"{SA}!$B$2:$B${N_ALIAS + 1}"
