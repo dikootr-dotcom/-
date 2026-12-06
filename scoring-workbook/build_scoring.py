@@ -113,6 +113,24 @@ def add_list(ws, rng, formula, prompt=None, strict=True):
     dv.add(rng)
 
 
+SC_FMT = '[>10]0\\.0;0.0'   # 47 is shown as 4.7 (shorthand), 8 as 8.0
+
+
+def sc_avg(rng):
+    """Average of judge scores where a number above 10 is shorthand for one decimal (47 = 4.7)."""
+    return f'(SUMIF({rng},"<=10")+SUMIF({rng},">10")/10)/COUNT({rng})'
+
+
+def add_score(ws, rng):
+    tl = rng.split(":")[0]
+    dv = DataValidation(type="custom", allow_blank=True,
+                        formula1=f"OR(AND({tl}>=0,{tl}<=10),AND({tl}>10,{tl}<=100,{tl}=INT({tl})))")
+    dv.error = "Type 0-10 (e.g. 7.5 or 10) or the shorthand without the decimal point (47 = 4.7, 100 = 10.0)"
+    dv.errorTitle = "Invalid score"
+    ws.add_data_validation(dv)
+    dv.add(rng)
+
+
 def add_num(ws, rng, hi):
     dv = DataValidation(type="decimal", operator="between", formula1="0", formula2=str(hi), allow_blank=True)
     dv.error = f"Score must be between 0 and {hi}"
@@ -679,7 +697,7 @@ def build_round(g, rnd, prev_sheet=None):
                 (f'IF({has(t, X("t3"))},{_dts_lab},"")' if t == "#dts" else f'IF({has(t, X("t3"))},"{lab} ","")')
                 for t, lab in zip(TOK, BLABEL)) + "))")
             f["dir"] = f'=IF({X("t3")}="","",IF({has("#lt", X("t3"))},"L",IF({has("#rt", X("t3"))},"R","")))'
-            f["avg"] = f'=IF({nm}="","",IF(COUNT({jr})=0,"",AVERAGE({jr})))'
+            f["avg"] = f'=IF({nm}="","",IF(COUNT({jr})=0,"",{sc_avg(jr)}))'
             f["det"] = (f'=IF({nm}="","",IF({X("m")}="","? not recognised",{X("code")}'
                         f'&IF({X("var")}<>""," + "&{X("var")},"")&IF({X("dir")}<>""," ("&{X("dir")}&")","")))')
             ok_m = f'{X("m")}<>""'
@@ -813,7 +831,7 @@ def build_round(g, rnd, prev_sheet=None):
             sc = f"${M1}${R['scored']}:${MN}${R['scored']}"
             put("T", f'=IF({blank},"",IF(SUM({sc})=0,0,SUM(${M1}${R["T"]}:${MN}${R["T"]})/SUM({sc})))')
             put("TC", f'=IF({blank},"",(LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},1)+LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},2)+LARGE(${M1}${R["TC"]}:${MN}${R["TC"]},3))/3)')
-            put("C avg", f'=IF({blank},"",IF(COUNT({cu})=0,0,AVERAGE({cu})))')
+            put("C avg", f'=IF({blank},"",IF(COUNT({cu})=0,0,{sc_avg(cu)}))')
             put("Repeats", f'=IF({blank},"",SUM(${M1}${R["rep"]}:${MN}${R["rep"]}))')
             offn = "0"
             if g == "SPORT":
@@ -822,7 +840,7 @@ def build_round(g, rnd, prev_sheet=None):
             else:
                 put("B", f'=IF({blank},"",SUM(${M1}${R["B"]}:${MN}${R["B"]}))')
             put("C after deductions", f'=IF({blank},"",{rc("C avg")}*MAX(0,1-{REP}*({rc("Repeats")}+{offn})))')
-            put("L", f'=IF({blank},"",IF({LAND_ON}="Yes",IF(COUNT({lu})=0,0,AVERAGE({lu})),0))')
+            put("L", f'=IF({blank},"",IF({LAND_ON}="Yes",IF(COUNT({lu})=0,0,{sc_avg(lu)}),0))')
             tech = f'{rc("T")}*{rc("TC")}*{W_T}'
             body = f'{tech}+{rc("C after deductions")}*{W_C}'
             if g == "PRO":
@@ -850,8 +868,8 @@ def build_round(g, rnd, prev_sheet=None):
             ws.cell(row=rn, column=3 + j).font = Font(name=FONT, size=9, color="0000FF")
         ws.row_dimensions[rn].height = 34
         style(ws, R["j1"], R[f"j{NJ}"], 2, 2, "label")
-        style(ws, R["j1"], R[f"j{NJ}"], 3, 2 + NM, "input", "0.0")
-        add_num(ws, f"{M1}{R['j1']}:{MN}{R['j' + str(NJ)]}", 10)
+        style(ws, R["j1"], R[f"j{NJ}"], 3, 2 + NM, "input", SC_FMT)
+        add_score(ws, f"{M1}{R['j1']}:{MN}{R['j' + str(NJ)]}")
         calc_vis = [n for n in vis if n not in ("name", "status") and not n.startswith("j")]
         for n in calc_vis:
             style(ws, R[n], R[n], 2, 2 + NM, "calc", {"avg": "0.00", "coef": "0.00", "bonus": "0.0%", "counts": "0.00"}.get(n))
@@ -864,10 +882,10 @@ def build_round(g, rnd, prev_sheet=None):
         ws.row_dimensions[R["status"]].height = 34
         if g != "NOVICE":
             style(ws, rn, rn, CI(C_TOT), CI(LAND), "label", top=True)
-            style(ws, R["j1"], R[f"j{NJ}"], CI(C_TOT), CI(LAND), "input", "0.0")
+            style(ws, R["j1"], R[f"j{NJ}"], CI(C_TOT), CI(LAND), "input", SC_FMT)
             for k in range(1, NJ + 1):
                 ws.cell(row=R[f"j{k}"], column=CI(C_TOT)).font = Font(name=FONT, size=10, bold=True, color="0000FF")
-            add_num(ws, f"{C_TOT}{R['j1']}:{LAND}{R['j' + str(NJ)]}", 10)
+            add_score(ws, f"{C_TOT}{R['j1']}:{LAND}{R['j' + str(NJ)]}")
         style(ws, rn, rn, res_start(g), last_col, "calc", "0.000", top=True)
         if g == "PRO":
             ws.cell(row=rn, column=CI(res_col(g, "B"))).number_format = "0.00%"
@@ -1069,6 +1087,7 @@ gt("1. After each round, open the round sheet (e.g. 'PRO R1'). Each numbered blo
 gt("2. Type the pilot name in the first cell of the block (any order). From the 2nd round on you can also pick it from the drop-down - use the same spelling every round. The Results sheet lists every pilot automatically.")
 gt("3. Type each manoeuvre in the yellow name row, in flying order, from Manoeuvre 1. Write the variants in the name, exactly as on the paper sheet, e.g. 'twisted infinity tumbling twisted exit'.")
 gt("4. Under each manoeuvre type each judge's technical score (Judge 1-5; leave unused judge rows empty). The average is calculated.")
+gt("   Shorthand: you can skip the decimal point. A number above 10 is read as tenths: 47 = 4.7, 15 = 1.5, 100 = 10.0. Numbers up to 10 are taken as they are (10 = full marks, 8 = 8.0, 7.5 = 7.5). The same works for choreography and landing totals.", "input")
 gt("5. Pro / Sport: type each judge's choreography TOTAL and landing TOTAL (the totals you already work out on the paper sheet). Landing only counts if Settings says 'Yes'; if it says 'No', landing can be left empty.")
 gt("6. If needed: type warning deductions for this run in 'Warnings' (e.g. 0.5) and pick a run penalty (dangerous flying, reserve, ground spiral = DQ, other DQ).")
 gt("7. Check the grey 'Read as' row (how each name was understood) and the red 'Status' row. Totals, places and prizes appear on the Results sheet.")
